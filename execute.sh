@@ -48,7 +48,7 @@ echo "License: BSD v3 (Restrictive)"
 echo "***************************************************************************"
 echo ""
 
-PYTHON_SCRIPT="./src/upd8all_updater.py"
+PYTHON_SCRIPT="https://raw.githubusercontent.com/felipealfonsog/Upd8All/refs/heads/main/src/upd8all_updater.py"
 
 # check if any python installed or not
 
