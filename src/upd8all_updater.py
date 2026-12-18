@@ -2,7 +2,6 @@ import os
 import sys
 import getpass
 import subprocess
-import json
 
 # Function to print the welcome message
 def print_welcome_message():
@@ -21,64 +20,55 @@ Default: Pacman, Yay, and Brew will be updated.
 Press Enter to proceed or use the menu to modify.
 """)
 
-# Function to execute a command with sudo as needed
-def execute_command_with_sudo(command, sudo_password):
-    proc = subprocess.Popen(
-        ["sudo", "-S", *command.split()],
-        stdin=subprocess.PIPE,
-        stdout=sys.stdout,
-        stderr=sys.stderr,
-        universal_newlines=True
-    )
+def run_update(command, **environment):
+    # Inherit stdout and stderr so long builds show progress immediately.
+    try:
+        subprocess.run(
+            command, check=True, stdin=subprocess.DEVNULL,
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0", **environment},
+        )
+    except (OSError, subprocess.CalledProcessError) as error:
+        print(f"Update failed: {error}", file=sys.stderr)
+        return False
+    return True
 
-    # Send sudo password
-    proc.stdin.write(sudo_password + '\n')
-    proc.stdin.flush()
 
-    # Wait for the process to complete
-    proc.communicate()
-    if proc.returncode != 0:
-        print(f"Error executing command with sudo: {command}")
+def validate_sudo(password):
+    # Only sudo receives the password, even when credentials are cached.
+    try:
+        subprocess.run(["sudo", "-S", "-p", "", "-v"], check=True,
+                       input=password + "\n", text=True)
+    except (OSError, subprocess.CalledProcessError) as error:
+        print(f"Sudo authentication failed: {error}", file=sys.stderr)
+        return False
+    return True
+
+
+def update_pacman(sudo_password):
+    print("\nUpdating Pacman packages...", flush=True)
+    if not validate_sudo(sudo_password) or not run_update(
+        ["sudo", "-n", "pacman", "-Syu", "--noconfirm"]
+    ):
         sys.exit(1)
 
-# Function to update Pacman packages
-def update_pacman(sudo_password):
-    print("\nUpdating Pacman packages...")
-    print("-------------------------------------")
-    command = "pacman -Syu --noconfirm"
-    execute_command_with_sudo(command, sudo_password)
 
-# Function to update AUR packages with Yay
 def update_yay(sudo_password):
-    print("\nUpdating AUR packages with Yay...")
-    print("-------------------------------------")
-    
-    # Ensure the config directory for yay exists
-    config_path = os.path.expanduser("~/.config/yay/")
-    os.makedirs(config_path, exist_ok=True)
-    
-    # Create or update the yay config file
-    config_file = os.path.join(config_path, "config.json")
-    with open(config_file, "w") as f:
-        json.dump({"misc": {"save": True}}, f)
-    
-    command = "yay -Syu --noconfirm"
-    
-    # Try running yay without sudo first
-    try:
-        result = subprocess.run(command.split(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
-        print(result.stdout.decode())  # Print the output from yay
-    except subprocess.CalledProcessError:
-        # If yay fails, run it with sudo
-        execute_command_with_sudo(command, sudo_password)
+    print("\nUpdating AUR packages with Yay...", flush=True)
+    return validate_sudo(sudo_password) and run_update([
+        "yay", "-Syu", "--noconfirm", "--sudoloop", "--sudoflags=-n",
+        "--answerclean", "None", "--answerdiff", "None",
+        "--answerupgrade", "None",
+    ])
 
-# Function to update packages with Homebrew
+
 def update_brew():
-    print("\nUpdating packages with Homebrew...")
-    print("-------------------------------------")
-    command = "brew update && brew upgrade"
-    os.system(command)
-    print("\n-----------------------------------\n")
+    print("\nUpdating packages with Homebrew...", flush=True)
+    for action in ("update", "upgrade"):
+        if not run_update(["brew", action], HOMEBREW_NO_ASK="1",
+                          HOMEBREW_NO_AUTO_UPDATE="1"):
+            return False
+    return True
+
 
 # Function to display the menu and get user choice
 def display_menu(yay_active, brew_active):
@@ -157,12 +147,16 @@ def main():
             print(f"Homebrew packages have been {status}.")
         elif choice == '4' or choice == '':
             update_pacman(sudo_password)  # Always update Pacman
-            if yay_active:
-                update_yay(sudo_password)  # Update Yay if active
-            if brew_active:
-                update_brew()  # Update Brew if active
+            failures = []
+            if yay_active and not update_yay(sudo_password):
+                failures.append("Yay")
+            if brew_active and not update_brew():
+                failures.append("Homebrew")
+            save_configuration(yay_active, brew_active)
+            if failures:
+                print("Failed updates: " + ", ".join(failures), file=sys.stderr)
+                sys.exit(1)
             print("\nAll packages have been updated.")
-            save_configuration(yay_active, brew_active)  # Save the configuration
             print("Exiting the updater. Goodbye!")
             sys.exit(0)
         elif choice == '5':
