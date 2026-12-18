@@ -48,46 +48,30 @@ echo "License: BSD v3 (Restrictive)"
 echo "***************************************************************************"
 echo ""
 
-PYTHON_SCRIPT="https://raw.githubusercontent.com/felipealfonsog/Upd8All/refs/heads/main/src/upd8all_updater.py"
+PYTHON_URL="https://raw.githubusercontent.com/felipealfonsog/Upd8All/refs/heads/main/src/upd8all_updater.py"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)" || exit 1
+PYTHON_SCRIPT="$SCRIPT_DIR/src/upd8all_updater.py"
 
-# check if any python installed or not
-
-wherepython () {
-	if ! command -v "python" > /dev/null ; then
-	echo "Sorry, it looks like Python isn't installed."
-	echo "please check Python installed / working perfectly"
-	sleep 2
-	exit 0
-else 
- 
-	echo "Possible python locations"
-	echo ""
-	whereis python
-	echo ""
-fi
-}
-
-# main works
-
-wherepython
-
-# Check if Python script exists
-if [ ! -f "$PYTHON_SCRIPT" ]; then
-    echo "Error: Python script not found at $PYTHON_SCRIPT"
+if ! command -v python3 >/dev/null; then
+    echo "Error: Python 3 is required." >&2
     exit 1
 fi
 
-# Ask user if they want to continue
-read -p "Do you want to run the update script? (y/n): " choice
-case "$choice" in 
-  y|Y ) 
-    # Execute Python script
-    python3 "$PYTHON_SCRIPT"
-    ;;
-  n|N ) 
-    echo "Update script cancelled."
-    ;;
-  * ) 
-    echo "Invalid choice. Please enter 'y' or 'n'."
-    ;;
+read -r -p "Do you want to run the update script? (y/n): " choice || exit 1
+case "$choice" in
+    y|Y) ;;
+    n|N) echo "Update script cancelled."; exit 0 ;;
+    *) echo "Invalid choice. Please enter 'y' or 'n'." >&2; exit 1 ;;
 esac
+
+if [[ ! -f "$PYTHON_SCRIPT" ]]; then
+    PYTHON_SCRIPT="$(mktemp)" || exit 1
+    trap 'rm -f -- "$PYTHON_SCRIPT"' EXIT
+    echo "Downloading $PYTHON_URL"
+    if ! curl -fsSL --proto '=https' --max-time 60 -o "$PYTHON_SCRIPT" "$PYTHON_URL" || [[ ! -s "$PYTHON_SCRIPT" ]]; then
+        echo "Error: Could not download the updater." >&2
+        exit 1
+    fi
+fi
+
+python3 -u "$PYTHON_SCRIPT"
